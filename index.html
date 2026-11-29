@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#17152b">
+<title>가사에 있잖아! - 노래 가사 게임</title>
+<style>
+:root{color-scheme:dark;--bg:#17152b;--panel:#25213e;--panel2:#30294d;--text:#fff;--muted:#c6bedf;--purple:#8063ef;--green:#42c78a}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#17152b,#282044);color:var(--text);font-family:system-ui,-apple-system,"Noto Sans KR",sans-serif;min-height:100vh;padding:22px 14px}
+main{max-width:520px;margin:auto}.top{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--muted);margin:8px 2px 20px}.brand{font-weight:850;font-size:18px;color:white}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px}.panel{background:var(--panel);border:1px solid #ffffff16;border-radius:20px;padding:17px;margin-bottom:12px}
+.stat{text-align:center}.num{font-size:30px;font-weight:850}.muted{color:var(--muted);font-size:13px}
+.wordbox{background:var(--panel2);text-align:center;padding:27px 15px;border-radius:22px;margin:12px 0 14px}.eyebrow{font-size:13px;color:var(--muted)}.word{font-size:clamp(48px,13vw,68px);font-weight:900;letter-spacing:-3px;margin:10px 0}
+.mic{width:82px;height:82px;border-radius:50%;margin:0 auto 12px;background:#403765;display:grid;place-items:center;font-size:34px}.mic.live{background:#8d2c52;box-shadow:0 0 0 10px #e83d6622;animation:pulse 1.2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 17px #e83d6610}}
+button{border:0;border-radius:14px;padding:15px 13px;font-size:15px;font-weight:800;cursor:pointer;width:100%;margin-top:8px;background:var(--purple);color:white}
+button.secondary{background:#403765}button:disabled{opacity:.4;cursor:not-allowed}
+.result{font-weight:800;text-align:center;padding:13px;border-radius:13px;background:#ffffff0b;margin-top:12px;min-height:48px}
+.transcript{min-height:48px;line-height:1.6;overflow-wrap:anywhere}.actions{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.rules{line-height:1.9;color:var(--muted);font-size:13px;padding-left:20px}
+.notice{font-size:12px;line-height:1.6;color:var(--muted);text-align:center;margin:15px 8px}
+.good{color:#70e5a9}.bad{color:#ffb2c2}
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><div class="brand">🎤 가사에 있잖아!</div><div>CHROME VOICE GAME</div></div>
+  <div class="stats">
+    <div class="panel stat"><div class="num" id="score">0</div><div class="muted">획득 점수</div></div>
+    <div class="panel stat"><div class="num" id="round">1</div><div class="muted">라운드</div></div>
+  </div>
+  <section class="wordbox">
+    <div class="eyebrow">✨ 이번 제시어</div>
+    <div class="word" id="word">사랑</div>
+    <div class="muted">이 단어가 들어간 노래를 불러보세요!</div>
+  </section>
+  <section class="panel" style="text-align:center">
+    <div class="mic" id="mic">🎙️</div>
+    <div id="status" style="font-weight:800">게임을 시작해주세요!</div>
+    <div class="muted" id="hint" style="margin-top:5px">Chrome에서 마이크 권한을 허용하면 자동으로 듣기 시작합니다.</div>
+    <button id="start">🎮 게임 시작 · 자동 듣기</button>
+    <button class="secondary" id="next" disabled>⏭️ 다음 단어</button>
+    <button class="secondary" id="pause" disabled>■ 일시정지</button>
+  </section>
+  <section class="panel">
+    <div class="muted" style="margin-bottom:7px">실시간 인식 가사</div>
+    <div class="transcript" id="transcript">아직 인식된 가사가 없습니다.</div>
+    <div class="result" id="result" aria-live="polite">정답을 기다리고 있어요 🎵</div>
+  </section>
+  <section class="panel">
+    <b>게임 방법</b>
+    <ol class="rules">
+      <li>게임 시작을 누르고 마이크 권한을 허용하세요.</li>
+      <li>제시어가 들어간 노래를 부르면 됩니다.</li>
+      <li>음정은 평가하지 않고, 인식된 말에 제시어가 있으면 정답 처리합니다.</li>
+      <li>정답 후 다음 단어를 누르면 자동으로 다시 듣습니다.</li>
+    </ol>
+  </section>
+  <p class="notice" id="foot">마이크 사용을 위해 HTTPS 연결과 음성 인식을 지원하는 Chrome이 필요합니다. 음성은 브라우저의 음성 인식 기능으로 처리됩니다.</p>
+</main>
+<script>
+(() => {
+ const $ = id => document.getElementById(id);
+ const words = ['사랑','하늘','바람','눈물','별','바다','행복','이별','비','밤','꽃','추억','여행','봄','친구','마음','기다림','전화','운명','달','꿈','춤','기억','미소','고백','약속','사람','불빛','계절','그리움','오늘','내일','안녕','청춘'];
+ const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+ let score=0, round=1, word='사랑', used=['사랑'], running=false, won=false;
+ let recognition=null, restartTimer=null, finalTranscript='', restarting=false;
+ const normalize = s => s.replace(/[\s.,!?~。！？]/g,'').toLowerCase();
+ function render(){ $('score').textContent=score; $('round').textContent=round; $('word').textContent=word; }
+ function buttons(){ $('start').disabled=running; $('pause').disabled=!running; $('next').disabled=!won; }
+ function stopRecognition(){
+   clearTimeout(restartTimer); restarting=false;
+   if(recognition){ try{ recognition.onend=null; recognition.stop(); }catch(e){} recognition=null; }
+   $('mic').classList.remove('live'); $('mic').textContent='🎙️';
+ }
+ function pause(){
+   running=false; stopRecognition(); buttons();
+   $('status').textContent='게임이 일시정지됐어요.';
+   $('hint').textContent='다시 시작을 누르면 듣기를 재개합니다.';
+ }
+ function correct(){
+   if(won)return;
+   won=true; score++; render();
+   $('result').textContent='🎉 정답! +1점';
+   $('result').className='result good';
+   $('status').textContent='정답이에요! 다음 단어를 눌러주세요.';
+   stopRecognition(); buttons();
+ }
+ function startListening(){
+   if(!running || won || restarting)return;
+   if(!SpeechRecognition){
+     running=false; buttons();
+     $('status').textContent='이 브라우저는 음성 인식을 지원하지 않아요.';
+     $('hint').textContent='Android Chrome 최신 버전에서 다시 시도해주세요.';
+     return;
+   }
+   try{
+     recognition = new SpeechRecognition();
+     recognition.lang='ko-KR'; recognition.continuous=true; recognition.interimResults=true;
+     recognition.onstart=()=>{
+       restarting=false; $('mic').classList.add('live'); $('mic').textContent='🔴';
+       $('status').textContent='노래를 듣고 있어요!'; $('hint').textContent='제시어가 들리면 자동으로 정답 처리됩니다.';
+     };
+     recognition.onresult=e=>{
+       let interim='';
+       for(let i=e.resultIndex;i<e.results.length;i++){
+         const phrase=e.results[i][0].transcript;
+         if(e.results[i].isFinal) finalTranscript += phrase+' ';
+         else interim += phrase;
+       }
+       const visible=(finalTranscript+' '+interim).trim();
+       $('transcript').textContent=visible || '음성을 인식하고 있어요...';
+       if(normalize(visible).includes(normalize(word))) correct();
+     };
+     recognition.onerror=e=>{
+       if(e.error==='not-allowed' || e.error==='service-not-allowed'){
+         running=false; stopRecognition(); buttons();
+         $('status').textContent='마이크 권한이 필요해요.';
+         $('hint').textContent='Chrome 주소창의 사이트 설정에서 마이크를 허용한 뒤 다시 시작해주세요.';
+       } else if(e.error==='audio-capture'){
+         running=false; stopRecognition(); buttons();
+         $('status').textContent='마이크를 찾을 수 없어요.';
+       }
+     };
+     recognition.onend=()=>{
+       recognition=null;
+       if(running && !won){
+         restarting=true;
+         restartTimer=setTimeout(()=>{restarting=false;startListening();},450);
+       } else {
+         $('mic').classList.remove('live'); $('mic').textContent='🎙️';
+       }
+     };
+     recognition.start();
+   }catch(err){
+     restarting=true;
+     restartTimer=setTimeout(()=>{restarting=false;if(running&&!won)startListening();},900);
+   }
+ }
+ function start(){
+   if(running)return;
+   if(!window.isSecureContext){
+     $('status').textContent='보안 연결(HTTPS)이 필요해요.';
+     $('hint').textContent='이 사이트를 https:// 주소로 열어주세요.';
+     return;
+   }
+   if(!SpeechRecognition){
+     $('status').textContent='음성 인식을 지원하지 않는 브라우저예요.';
+     $('hint').textContent='Android Chrome에서 열어주세요.';
+     return;
+   }
+   running=true; won=false; finalTranscript='';
+   $('transcript').textContent='음성을 기다리는 중...';
+   $('result').textContent='정답을 기다리고 있어요 🎵'; $('result').className='result';
+   buttons(); startListening();
+ }
+ function next(){
+   if(!won)return;
+   let pool=words.filter(w=>!used.includes(w));
+   if(!pool.length){used=[];pool=words.slice();}
+   word=pool[Math.floor(Math.random()*pool.length)]; used.push(word);
+   round++; won=false; finalTranscript='';
+   $('transcript').textContent='새 노래를 기다리고 있어요.';
+   $('result').textContent='새 제시어에 도전하세요!'; $('result').className='result';
+   $('status').textContent='다시 듣기를 시작합니다.';
+   render(); buttons();
+   if(running)startListening();
+ }
+ $('start').addEventListener('click',start);
+ $('pause').addEventListener('click',pause);
+ $('next').addEventListener('click',next);
+ $('foot').textContent=SpeechRecognition
+   ? '마이크 권한은 최초 1회 허용이 필요합니다. Chrome이 음성 인식을 중단하면 자동 재시작을 시도합니다.'
+   : '현재 브라우저에서 음성 인식이 감지되지 않았습니다. Android Chrome에서 열어주세요.';
+ render(); buttons();
+})();
+</script>
+</body>
+</html>
